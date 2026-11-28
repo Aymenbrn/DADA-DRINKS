@@ -6,6 +6,7 @@ import { CartProvider } from "@/components/cart/CartProvider";
 import ScrollTop from "@/components/ScrollTop";
 import SiteLoader from "@/components/SiteLoader";
 import NavLoader from "@/components/NavLoader";
+import HomeTop from "@/components/HomeTop";
 import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -52,6 +53,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <ScrollTop />
           <SiteLoader />
           <NavLoader />
+          <HomeTop />
         </CartProvider>
       </body>
     </html>

@@ -19,7 +19,11 @@ export function AudienceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Au rafraîchissement, l'accueil repart du haut (voir HomeTop) : on ne redescend pas vers l'offre pro
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    let first = nav?.type === "reload" || nav?.type === "back_forward";
     const go = () => {
+      if (first) { first = false; return; }
       if (window.location.hash !== "#offre-pro") return;
       setSide("pro");
       // l'offre pro n'existe qu'une fois le côté Pro affiché : on attend son rendu pour y descendre
