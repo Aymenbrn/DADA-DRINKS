@@ -1,6 +1,9 @@
 // Palette mixte en 3D : trois étages de plateaux (deux saveurs par étage), canettes
 // texturées avec les visuels officiels, palette en bois et bandeau « Saveurs au choix ».
 import * as THREE from "three";
+import { getFlavor } from "@/lib/flavors";
+import { getLabelImage } from "./labels";
+import { canGeometry } from "./canModel";
 
 const BASE = "/pro/pallet";
 /** Étages du bas vers le haut, chacun : saveur de gauche, saveur de droite (+ couleur du plateau) */
@@ -100,11 +103,12 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
 
   // ---------- Plateaux et canettes ----------
   const lidMat = track(new THREE.MeshStandardMaterial({ color: 0xd7dade, metalness: 0.9, roughness: 0.28 }));
-  const canGeo = track(new THREE.CylinderGeometry(R, R, CAN_H, 40, 1, true, -Math.PI / 2, Math.PI * 2));
-  const lidGeo = track(new THREE.CylinderGeometry(R * 0.84, R * 0.97, 0.08, 32));
-  const rimGeo = track(new THREE.TorusGeometry(R * 0.86, 0.02, 8, 32));
-  let pending = 0;
+  // modèle Blender (version légère), ramené à la taille réelle
+  const geo = track(canGeometry(true));
+  const CAN_S = CAN_H / 5.33;
+  let pending = 1, disposed = false;
   const done = () => { if (--pending === 0) opts.onReady?.(); };
+  geo.ready.catch(() => undefined).then(() => { if (!disposed) done(); });
   const tex = (url: string, setup?: (t: THREE.Texture) => void) => {
     pending++;
     const t = loader.load(url, () => { render(); done(); }, undefined, done);
@@ -122,9 +126,27 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
       const band = tex(`${BASE}/band-${name}.webp`);
       const plain = track(new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
       const printed = track(new THREE.MeshStandardMaterial({ map: band, roughness: 0.6 }));
-      // étiquette : le visuel de la palette « Saveurs au choix » (couleurs choisies par Dada pour chaque saveur)
-      const label = tex(`${BASE}/can-${name}.webp`, (t) => { t.wrapS = THREE.MirroredRepeatWrapping; t.repeat.set(2, 1); });
-      const canMat = track(new THREE.MeshStandardMaterial({ map: label, metalness: 0.35, roughness: 0.32 }));
+      // étiquette : la même que partout ailleurs sur le site
+      const canMat = track(new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.32 }));
+      const flavor = getFlavor(name);
+      if (flavor) {
+        pending++;
+        getLabelImage(flavor).then((img) => {
+          if (disposed) return;
+          const w = 768, c = document.createElement("canvas");
+          c.width = w;
+          c.height = Math.round((w * img.height) / img.width);
+          c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+          const t = track(new THREE.CanvasTexture(c));
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.wrapS = THREE.RepeatWrapping;
+          t.offset.x = 0.25; // face avant vers la caméra
+          t.anisotropy = 4;
+          canMat.map = t;
+          canMat.color.set(0xffffff);
+          canMat.needsUpdate = true;
+        }).catch(() => undefined).then(() => { if (!disposed) done(); });
+      }
       const trayGeo = track(new THREE.BoxGeometry(W / 2 - 0.02, TRAY_H, D));
       for (let tier = 0; tier < TIERS; tier++) {
         const ty = by + tier * TIER_H;
@@ -142,19 +164,14 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
             const x = bx - W / 4 + R + i * 2 * R;
             const z = D / 2 - R - k * 2 * R;
             const cy = ty + TRAY_H * 0.25 + CAN_H / 2;
-            const can = new THREE.Mesh(canGeo, canMat);
-            can.position.set(x, cy, z);
-            can.castShadow = true;
+            const can = new THREE.Group();
+            const canBody = new THREE.Mesh(geo.body, canMat);
+            canBody.castShadow = true;
+            can.add(canBody);
+            if (topTier || k === 0) can.add(new THREE.Mesh(geo.metal, lidMat));
+            can.scale.setScalar(CAN_S);
+            can.position.set(x, cy - 0.055 * CAN_S, z); // le modèle est centré à y = 0,055
             root.add(can);
-            if (topTier || k === 0) {
-              const lid = new THREE.Mesh(lidGeo, lidMat);
-              lid.position.set(x, cy + CAN_H / 2 + 0.04, z);
-              root.add(lid);
-              const rimM = new THREE.Mesh(rimGeo, lidMat);
-              rimM.rotation.x = Math.PI / 2;
-              rimM.position.copy(lid.position).y += 0.04;
-              root.add(rimM);
-            }
           }
         }
       }
@@ -213,6 +230,7 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
 
   return {
     dispose() {
+      disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVis);

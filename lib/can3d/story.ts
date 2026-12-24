@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { FLAVORS } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
+import { canGeometry } from "./canModel";
 
 export const STORY_CHAPTERS = 8;
 
@@ -108,22 +109,11 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   // Métal du haut et du bas (canette réelle)
   const metalMat = track(fadeable(new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 1, roughness: 0.22, envMapIntensity: 0.7 })));
   const metal = new THREE.Group();
-  const topProfile = [
-    [R, HALF], [0.998, HALF + 0.05], [0.975, HALF + 0.14], [0.93, HALF + 0.23], [0.885, HALF + 0.3],
-    [0.865, HALF + 0.34], [0.872, HALF + 0.375], [0.866, HALF + 0.405], [0.835, HALF + 0.41], [0.81, HALF + 0.37], [0.79, HALF + 0.335], [0.0, HALF + 0.335],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const topGeo = track(new THREE.LatheGeometry(topProfile, 64));
-  const bottomProfile = [
-    [0.0, -HALF - 0.17], [0.5, -HALF - 0.2], [0.76, -HALF - 0.29], [0.83, -HALF - 0.3], [0.9, -HALF - 0.22], [0.965, -HALF - 0.1], [R, -HALF],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  const botGeo = track(new THREE.LatheGeometry(bottomProfile, 64));
-  metal.add(new THREE.Mesh(topGeo, metalMat), new THREE.Mesh(botGeo, metalMat));
-  const tab = new THREE.Mesh(track(new THREE.BoxGeometry(0.4, 0.03, 0.6)), metalMat);
-  tab.position.set(0, HALF + 0.35, 0.1);
-  metal.add(tab);
+  const geo = track(canGeometry()); // modèle Blender
+  const geoShelf = track(canGeometry(true)); // version légère pour le rayon
+  metal.add(new THREE.Mesh(geo.metal, metalMat));
   hero.add(metal);
 
-  const bodyGeo = track(new THREE.CylinderGeometry(R, R, H, 96, 1, true));
   // 2a) 2007 → 2011 : la première canette Dada, saveur Lychee, d'après les photos.
   //     Canette en plastique transparent (PET) au couvercle alu, fond pétaloïde à 5 lobes, plus trapue que la slim
   //     (≈ 66 × 125 mm contre 58 × 146 mm) ; étiquette saumon translucide : bulles rouge et jaune, « DADA », « LYCHEE / », litchis.
@@ -295,7 +285,7 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
 
   // 3) Le renouveau : le design actuel (Cola Cherry, la nouveauté)
   const labelMat = track(fadeable(new THREE.MeshPhysicalMaterial({ color: 0x892d73, metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.6 })));
-  const labelled = new THREE.Mesh(bodyGeo, labelMat);
+  const labelled = new THREE.Mesh(geo.body, labelMat);
   hero.add(labelled);
 
   // Ombre de contact
@@ -642,11 +632,9 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
       g.add(edge);
     }
     const sc = 0.58;
-    const smallTop = new THREE.Mesh(topGeo, metalMat);
-    const smallBot = new THREE.Mesh(botGeo, metalMat);
     const mkCan = (mat: THREE.Material, x: number, y: number, z: number, s = sc, sy = 1) => {
       const c = new THREE.Group();
-      c.add(new THREE.Mesh(bodyGeo, mat), smallTop.clone(), smallBot.clone());
+      c.add(new THREE.Mesh(geoShelf.body, mat), new THREE.Mesh(geoShelf.metal, metalMat));
       c.scale.set(s, s * sy, s);
       c.position.set(x, y + (HALF + 0.3) * s * sy, z);
       g.add(c);
@@ -690,7 +678,7 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     const f = FLAVORS[i % FLAVORS.length];
     return getLabelImage(f).then((img) => { mat.map = toTex(img); mat.color.set(0xffffff); mat.needsUpdate = true; }).catch(() => undefined);
   }));
-  heroLabel.finally(() => opts.onReady?.());
+  Promise.allSettled([heroLabel, geo.ready]).then(() => opts.onReady?.());
   void shelfLabels;
 
   // ═══════════ Mise en scène par chapitre ═══════════

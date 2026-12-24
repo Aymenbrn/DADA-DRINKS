@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
+import { canGeometry } from "./canModel";
 import { buildUniverse, buildBubbleField } from "./universe";
 import { backdropColor } from "./showcase";
 
@@ -16,41 +17,12 @@ export type CarouselOptions = {
   onReady?: () => void;
 };
 
-const R = 1, H = 4.62, HALF = H / 2;
+const HALF = 2.31;
 const mod = (a: number, n: number) => ((a % n) + n) % n;
-
-/** Géométries partagées par toutes les canettes */
-function canGeometries() {
-  const top = new THREE.LatheGeometry(
-    [
-      [R, HALF], [0.998, HALF + 0.05], [0.975, HALF + 0.14], [0.93, HALF + 0.23], [0.885, HALF + 0.3],
-      [0.865, HALF + 0.34], [0.872, HALF + 0.375], [0.866, HALF + 0.405], [0.835, HALF + 0.41],
-      [0.81, HALF + 0.37], [0.79, HALF + 0.335], [0.0, HALF + 0.335],
-    ].map(([x, y]) => new THREE.Vector2(x, y)),
-    96
-  );
-  const bottom = new THREE.LatheGeometry(
-    [[0.0, -HALF - 0.17], [0.5, -HALF - 0.2], [0.76, -HALF - 0.29], [0.83, -HALF - 0.3], [0.9, -HALF - 0.22], [0.965, -HALF - 0.1], [R, -HALF]].map(
-      ([x, y]) => new THREE.Vector2(x, y)
-    ),
-    96
-  );
-  const body = new THREE.CylinderGeometry(R, R, H, 128, 1, true);
-  const tabShape = new THREE.Shape();
-  tabShape.absarc(0, 0.18, 0.2, Math.PI, 0, true);
-  tabShape.lineTo(0.2, -0.22);
-  tabShape.absarc(0, -0.22, 0.2, 0, Math.PI, true);
-  tabShape.lineTo(-0.2, 0.18);
-  const hole = new THREE.Path();
-  hole.absellipse(0, 0.2, 0.1, 0.07, 0, Math.PI * 2, false);
-  tabShape.holes.push(hole);
-  const tab = new THREE.ExtrudeGeometry(tabShape, { depth: 0.025, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.01, bevelSegments: 2 });
-  return { top, bottom, body, tab };
-}
 
 /** Réduit une étiquette pour la texture (13 canettes à l'écran) */
 function toTexture(img: HTMLCanvasElement | HTMLImageElement, maxAniso: number) {
-  const w = 1024, h = Math.round((1024 * img.height) / img.width);
+  const w = Math.min(img.width, window.innerWidth < 900 ? 1024 : 1536), h = Math.round((w * img.height) / img.width);
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -96,9 +68,8 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   scene.add(fill);
 
   // ---------- Les 13 canettes ----------
-  const geo = canGeometries();
-  const metal = new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 1, roughness: 0.22, envMapIntensity: 0.65 });
-  const metalDark = new THREE.MeshStandardMaterial({ color: 0xb6b9bf, metalness: 1, roughness: 0.3, envMapIntensity: 0.65 });
+  const geo = canGeometry(); // modèle Blender, partagé par toutes les canettes
+  const metal = new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 0.72, roughness: 0.26, envMapIntensity: 0.8, emissive: 0xffffff, emissiveIntensity: 0.05 }); // un peu de diffus : le dessous, visible ici, ne vire pas au noir
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
   const cans = flavors.map((f, i) => {
@@ -109,12 +80,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       color: new THREE.Color(f.c), metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.55,
     });
     spin.add(new THREE.Mesh(geo.body, bodyMat));
-    spin.add(new THREE.Mesh(geo.top, metal));
-    spin.add(new THREE.Mesh(geo.bottom, metalDark));
-    const tab = new THREE.Mesh(geo.tab, metal);
-    tab.rotation.x = -Math.PI / 2;
-    tab.position.set(0, HALF + 0.35, 0.12);
-    spin.add(tab);
+    spin.add(new THREE.Mesh(geo.metal, metal));
     group.userData.index = i;
     scene.add(group);
     return { group, spin, bodyMat, x: 0, y: 0, z: 0, s: 1 };
@@ -123,6 +89,8 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   // Étiquettes : la canette du centre d'abord, puis ses voisines
   let disposed = false;
   (async () => {
+    await geo.ready.catch(() => undefined);
+    if (disposed) return;
     const order = [...Array(n).keys()].sort((a, b) => {
       const da = Math.abs(((a - opts.start + n + n / 2) % n) - n / 2);
       const db = Math.abs(((b - opts.start + n + n / 2) % n) - n / 2);
@@ -412,7 +380,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
         c.bodyMat.map?.dispose();
         c.bodyMat.dispose();
       });
-      Object.values(geo).forEach((g) => g.dispose());
+      geo.dispose();
       podium.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       podMat.dispose();
       podTop.dispose();

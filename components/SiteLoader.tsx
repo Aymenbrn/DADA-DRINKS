@@ -42,7 +42,7 @@ export default function SiteLoader() {
     let fontsOk = false;
     let pageOk = document.readyState === "complete";
     let labelsDone = 0;
-    const labelsTotal = FLAVORS.length;
+    const labelsTotal = FLAVORS.length + 1; // + le modèle 3D de la canette
 
     document.fonts?.ready.then(() => { fontsOk = true; }).catch(() => { fontsOk = true; });
     const onLoad = () => { pageOk = true; };
@@ -51,14 +51,16 @@ export default function SiteLoader() {
     // Étiquettes 3D de toute la gamme : téléchargées et préparées maintenant, réutilisées par toutes les scènes
     // Mobile : les étiquettes ne sont chargées que par les scènes qui en ont besoin (économie de mémoire)
     const smallScreen = window.innerWidth < 900;
-    if (smallScreen) labelsDone = labelsTotal;
+    // Modèle Blender de la canette, commun à toutes les scènes
+    import("@/lib/can3d/canModel").then(({ preloadCan }) => preloadCan()).catch(() => undefined).finally(() => { labelsDone += 1; });
+    if (smallScreen) labelsDone += FLAVORS.length;
     else import("@/lib/can3d/labels")
       .then(({ getLabelImage }) => {
         for (const f of FLAVORS) {
           getLabelImage(f).catch(() => undefined).finally(() => { labelsDone += 1; });
         }
       })
-      .catch(() => { labelsDone = labelsTotal; });
+      .catch(() => { labelsDone += FLAVORS.length; });
 
     const sceneOk = () => {
       // seulement les scènes réellement affichées

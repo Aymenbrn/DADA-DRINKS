@@ -66,7 +66,8 @@ vercel --prod # mise en production
 | Panier | `components/cart/` |
 | Moteur 3D de la fiche produit | `lib/can3d/engine.ts` |
 | Mise en page de la fiche produit | `components/product/ProductView.tsx` + `app/globals.css` (section « Fiche produit 3D ») |
-| Étiquettes des canettes (gabarit + Cerise) | `public/labels/` |
+| Modèle 3D de la canette (Blender, commun à toutes les scènes) | `public/models/canette.glb`, chargé par `lib/can3d/canModel.ts` |
+| Étiquettes des 13 canettes | `public/labels/cans/` (en hauteur : une face dupliquée ; en largeur : tour complet) |
 | Textes et collages des 6 actes | `lib/story.ts` |
 | Mots du générateur de poème | `lib/story.ts` (`POEM_WORDS`) |
 | Couleur d'accent, typos, styles globaux | `app/globals.css` (`--accent`…) |
