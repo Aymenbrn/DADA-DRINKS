@@ -8,6 +8,7 @@
 //  6 Le renouveau : elle tourne sur elle-même et prend son nouveau design, explosion de confettis
 //  7 Aujourd'hui  : en rayon, à côté des géants, avec toute la gamme
 import * as THREE from "three";
+import { createGovernor, createRenderer } from "./perf";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { FLAVORS } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
@@ -67,10 +68,8 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const small = window.innerWidth < 760;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, alpha: true, powerPreference: "high-performance" }) /* écrans haute densité : pas d'anticrénelage (invisible, mais coûteux) */;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = createRenderer(canvas);
+  const govern = createGovernor(renderer);
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -862,6 +861,7 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
     camera.lookAt(camLook);
 
     renderer.render(scene, camera);
+    govern();
   });
 
   return {

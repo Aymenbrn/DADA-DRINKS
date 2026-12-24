@@ -2,6 +2,7 @@
 // sont les photos redressées, posées sur un caisson aux dimensions réelles ; poignées,
 // vitre (reflets), roulettes et ombre au sol sont modélisés.
 import * as THREE from "three";
+import { createGovernor, createRenderer } from "./perf";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 export type FridgeVariant = "slim" | "moyen" | "big";
@@ -21,10 +22,8 @@ const SPECS: Record<FridgeVariant, Spec> = {
 
 export function createFridge(canvas: HTMLCanvasElement, variant: FridgeVariant, opts: { onReady?: () => void } = {}) {
   const S = SPECS[variant];
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, alpha: true, powerPreference: "high-performance" }) /* écrans haute densité : pas d'anticrénelage (invisible, mais coûteux) */;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 900 ? 1.5 : 2)); // mobile : moins de pixels à calculer
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = createRenderer(canvas);
+  const govern = createGovernor(renderer);
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -136,11 +135,15 @@ export function createFridge(canvas: HTMLCanvasElement, variant: FridgeVariant, 
   const t0 = performance.now();
   const loop = (t: number) => {
     raf = requestAnimationFrame(loop);
-    if (document.visibilityState !== "visible") return;
+    if (!visible) return;
     root.rotation.y = 0.5 + (reduce ? 0 : Math.sin((t - t0) / 2800) * 0.14); // 3/4 gauche, comme les photos
     renderer.render(scene, camera);
+    govern();
   };
   raf = requestAnimationFrame(loop);
+  let visible = true;
+  const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }); // rien n'est dessiné hors de l'écran
+  io.observe(canvas);
   const ro = new ResizeObserver(fit);
   ro.observe(canvas);
 
@@ -148,6 +151,7 @@ export function createFridge(canvas: HTMLCanvasElement, variant: FridgeVariant, 
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      io.disconnect();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
       renderer.forceContextLoss();

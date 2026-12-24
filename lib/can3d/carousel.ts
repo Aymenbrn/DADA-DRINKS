@@ -2,9 +2,10 @@
 // posée sur un podium métallique, plus grande, inclinée, qui suit la souris ; l'univers de sa saveur
 // flotte derrière elle. Flèches, clavier, clic sur une canette ou glisser pour changer de saveur.
 import * as THREE from "three";
+import { createGovernor, createRenderer } from "./perf";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
-import { getLabelImage } from "./labels";
+import { getLabelImage, type LabelImage } from "./labels";
 import { canGeometry } from "./canModel";
 import { buildUniverse, buildBubbleField } from "./universe";
 import { backdropColor } from "./showcase";
@@ -20,14 +21,9 @@ export type CarouselOptions = {
 const HALF = 2.31;
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
-/** Réduit une étiquette pour la texture (13 canettes à l'écran) */
-function toTexture(img: HTMLCanvasElement | HTMLImageElement, maxAniso: number) {
-  const w = Math.min(img.width, window.innerWidth < 900 ? 1024 : 1536), h = Math.round((w * img.height) / img.width);
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  c.getContext("2d")!.drawImage(img, 0, 0, w, h);
-  const tex = new THREE.CanvasTexture(c);
+function toTexture(img: LabelImage, maxAniso: number) {
+  const tex = new THREE.Texture(img); // l'image est partagée avec les autres scènes (pas de copie)
+  tex.needsUpdate = true;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.offset.x = 0.25; // face avant vers la caméra
@@ -40,10 +36,8 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   const n = flavors.length;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, alpha: true, powerPreference: "high-performance" }) /* écrans haute densité : pas d'anticrénelage (invisible, mais coûteux) */;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 900 ? 1.5 : 2)); // mobile : moins de pixels à calculer
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = createRenderer(canvas);
+  const govern = createGovernor(renderer);
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -70,7 +64,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   // ---------- Les 13 canettes ----------
   const geo = canGeometry(); // modèle Blender, partagé par toutes les canettes
   const metal = new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 0.72, roughness: 0.26, envMapIntensity: 0.8, emissive: 0xffffff, emissiveIntensity: 0.05 }); // un peu de diffus : le dessous, visible ici, ne vire pas au noir
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
   const cans = flavors.map((f, i) => {
     const group = new THREE.Group();
@@ -263,7 +257,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   const bubbleField = (() => {
     const dist = camera.position.z + 13.5; // plan du fond des bulles
     const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
-    const b = buildBubbleField(hh * Math.max(camera.aspect, 1.9) * 1.05, hh + 0.5, window.innerWidth < 900 ? 220 : 460, { z0: 0, zSpan: 5, size: 5.4, perLane: 3, boost: 1.7 }); // bulles accentuées
+    const b = buildBubbleField(hh * Math.max(camera.aspect, 1.9) * 1.05, hh + 0.5, window.innerWidth < 900 ? 160 : 340, { z0: 0, zSpan: 5, size: 5.4, perLane: 3, boost: 1.7 }); // bulles accentuées
     b.mesh.position.set(0, CAN_Y - 1.2, -11);
     scene.add(b.mesh);
     return b;
@@ -353,6 +347,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     }
 
     renderer.render(scene, camera);
+    govern();
   });
 
   return {

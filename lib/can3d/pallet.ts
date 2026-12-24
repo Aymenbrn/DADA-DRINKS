@@ -1,6 +1,7 @@
 // Palette mixte en 3D : trois étages de plateaux (deux saveurs par étage), canettes
 // texturées avec les visuels officiels, palette en bois et bandeau « Saveurs au choix ».
 import * as THREE from "three";
+import { createGovernor, createRenderer } from "./perf";
 import { getFlavor } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
 import { canGeometry } from "./canModel";
@@ -49,10 +50,8 @@ function woodTexture() {
 }
 
 export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => void } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, alpha: true, powerPreference: "high-performance" }) /* écrans haute densité : pas d'anticrénelage (invisible, mais coûteux) */;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 900 ? 1.5 : 2)); // mobile : moins de pixels à calculer
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = createRenderer(canvas);
+  const govern = createGovernor(renderer);
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -118,6 +117,14 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
     return track(t);
   };
 
+  // Toutes les canettes d'une saveur en un seul appel de dessin
+  const instances = (g: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Matrix4[]) => {
+    const mesh = track(new THREE.InstancedMesh(g, mat, at.length));
+    at.forEach((m, i) => mesh.setMatrixAt(i, m));
+    mesh.frustumCulled = false; // la géométrie arrive après coup : pas de volume englobant au départ
+    return mesh;
+  };
+  const lids: THREE.Matrix4[] = [];
   const y0 = 1.44;
   LAYERS.forEach((layer, li) => {
     layer.forEach(([name, color], side) => {
@@ -148,6 +155,7 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
         }).catch(() => undefined).then(() => { if (!disposed) done(); });
       }
       const trayGeo = track(new THREE.BoxGeometry(W / 2 - 0.02, TRAY_H, D));
+      const bodies: THREE.Matrix4[] = [];
       for (let tier = 0; tier < TIERS; tier++) {
         const ty = by + tier * TIER_H;
         // plateau carton : bandeau imprimé sur la face avant
@@ -164,19 +172,18 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
             const x = bx - W / 4 + R + i * 2 * R;
             const z = D / 2 - R - k * 2 * R;
             const cy = ty + TRAY_H * 0.25 + CAN_H / 2;
-            const can = new THREE.Group();
-            const canBody = new THREE.Mesh(geo.body, canMat);
-            canBody.castShadow = true;
-            can.add(canBody);
-            if (topTier || k === 0) can.add(new THREE.Mesh(geo.metal, lidMat));
-            can.scale.setScalar(CAN_S);
-            can.position.set(x, cy - 0.055 * CAN_S, z); // le modèle est centré à y = 0,055
-            root.add(can);
+            const m = new THREE.Matrix4().makeScale(CAN_S, CAN_S, CAN_S).setPosition(x, cy - 0.055 * CAN_S, z); // le modèle est centré à y = 0,055
+            bodies.push(m);
+            if (topTier || k === 0) lids.push(m);
           }
         }
       }
+      const cans = instances(geo.body, canMat, bodies);
+      cans.castShadow = true;
+      root.add(cans);
     });
   });
+  root.add(instances(geo.metal, lidMat, lids));
 
   // ---------- Bandeau « Saveurs au choix » posé sur le dessus ----------
   const topY = y0 + LAYERS.length * LAYER_H;
@@ -214,7 +221,7 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
   fit();
 
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  function render() { renderer.render(scene, camera); }
+  function render() { renderer.render(scene, camera); govern(); }
   let raf = 0, t0 = performance.now(), visible = true;
   const loop = (t: number) => {
     raf = requestAnimationFrame(loop);
@@ -225,15 +232,15 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
   raf = requestAnimationFrame(loop);
   const ro = new ResizeObserver(() => { fit(); render(); });
   ro.observe(canvas);
-  const onVis = () => { visible = document.visibilityState === "visible"; };
-  document.addEventListener("visibilitychange", onVis);
+  const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }); // rien n'est dessiné hors de l'écran
+  io.observe(canvas);
 
   return {
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
+      io.disconnect();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
       renderer.forceContextLoss();

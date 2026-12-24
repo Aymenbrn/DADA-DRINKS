@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const URL = "/models/canette.glb";
+const URL = "/models/canette.v2.glb";
 type Source = Record<string, THREE.BufferGeometry>;
 let source: Promise<Source> | null = null;
 

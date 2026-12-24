@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useCart } from "@/components/cart/CartProvider";
 import { CAT_LABELS, DEFAULT_PACK, FLAVORS, PACK_SIZES, flavorHref, canPrice, formatEUR, getFlavor, packCents, pad } from "@/lib/flavors";
-import { createShowcase } from "@/lib/can3d/showcase";
+import type { createShowcase } from "@/lib/can3d/showcase";
 
 /** Position de défilement de la barre des saveurs, gardée d'une fiche à l'autre */
 let flavorsScrollMemo: number | null = null;
@@ -47,14 +47,19 @@ function UniverseScene({ slug }: { slug: string }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let scene: ReturnType<typeof createShowcase> | null = null;
-    try {
-      scene = createShowcase(canvas, { flavor: f, universe: true, shift: 0.17 });
-      // la scène s’affiche tout de suite ; l’étiquette se pose dès qu’elle est chargée
-      requestAnimationFrame(() => setReady(true));
-    } catch {
-      setFailed(true);
-    }
-    return () => scene?.dispose();
+    let alive = true;
+    import("@/lib/can3d/showcase")
+      .then((m) => {
+        if (!alive) return;
+        scene = m.createShowcase(canvas, { flavor: f, universe: true, shift: 0.17 });
+        // la scène s’affiche tout de suite ; l’étiquette se pose dès qu’elle est chargée
+        requestAnimationFrame(() => alive && setReady(true));
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      scene?.dispose();
+    };
     // la scène dépend uniquement de la saveur (clé du composant)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

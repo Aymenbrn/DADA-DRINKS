@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { CAT_LABELS, FLAVORS as ALL_FLAVORS, pad } from "@/lib/flavors";
-import { createCarousel } from "@/lib/can3d/carousel";
+import type { createCarousel } from "@/lib/can3d/carousel";
 import BeachDecor from "@/components/BeachDecor";
 import { useAudience } from "@/components/AudienceContext";
 import AudienceSwitch from "@/components/AudienceSwitch";
@@ -35,18 +35,27 @@ export default function HomeCarousel() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    try {
-      apiRef.current = createCarousel(canvas, {
-        flavors: FLAVORS,
-        start,
-        onSelect: setIndex,
-        onReady: () => setReady(true),
+    let alive = true;
+    import("@/lib/can3d/carousel")
+      .then((m) => {
+        if (!alive) return;
+        apiRef.current = m.createCarousel(canvas, {
+          flavors: FLAVORS,
+          start,
+          onSelect: setIndex,
+          onReady: () => alive && setReady(true),
+        });
+      })
+      .catch(() => {
+        if (!alive) return;
+        setFailed(true);
+        setReady(true); // ne bloque pas l'écran de chargement
       });
-      requestAnimationFrame(() => setReady(true));
-    } catch {
-      setFailed(true);
-    }
-    return () => apiRef.current?.dispose();
+    return () => {
+      alive = false;
+      apiRef.current?.dispose();
+      apiRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

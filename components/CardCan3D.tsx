@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Flavor } from "@/lib/flavors";
-import { createShowcase } from "@/lib/can3d/showcase";
+import type { createShowcase } from "@/lib/can3d/showcase";
 
 /**
  * Canette 3D d'une saveur, avec son univers (fruits, bulles), dans une carte de la boutique.
@@ -46,16 +46,18 @@ export default function CardCan3D({ flavor, fogColor, fallback }: { flavor: Flav
     const canvas = canvasRef.current;
     if (!canvas) return;
     let scene: ReturnType<typeof createShowcase> | null = null;
-    try {
-      scene = createShowcase(canvas, { flavor, universe: true, cardMode: true, fogColor, localPointer: true, onReady: () => setReady(true) });
-      const id = window.setTimeout(() => setReady(true), 900);
-      return () => {
-        window.clearTimeout(id);
-        scene?.dispose();
-      };
-    } catch {
-      return () => scene?.dispose();
-    }
+    let alive = true;
+    // le moteur 3D n'est téléchargé que lorsqu'une carte approche de l'écran ;
+    // en cas d'échec (pas de WebGL, réseau), le visuel 2D reste affiché
+    import("@/lib/can3d/showcase")
+      .then((m) => {
+        if (alive) scene = m.createShowcase(canvas, { flavor, universe: true, cardMode: true, fogColor, localPointer: true, onReady: () => alive && setReady(true) });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      scene?.dispose();
+    };
   }, [active, flavor, fogColor]);
 
   return (

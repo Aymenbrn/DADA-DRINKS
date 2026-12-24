@@ -2,6 +2,7 @@
 // Volontairement sobre : la canette se tourne doucement vers le curseur, le reflet suit la souris,
 // un léger balancement au repos. Sur les fiches, l'univers de la saveur flotte en profondeur.
 import * as THREE from "three";
+import { createGovernor, createRenderer } from "./perf";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
@@ -31,10 +32,8 @@ export function backdropColor(f: Flavor) {
 export function createShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions) {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, alpha: true, powerPreference: "high-performance" }) /* écrans haute densité : pas d'anticrénelage (invisible, mais coûteux) */;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 900 ? (opts.cardMode ? 1.25 : 1.5) : 2)); // mobile : moins de pixels à calculer
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = createRenderer(canvas, opts.cardMode);
+  const govern = createGovernor(renderer);
   renderer.toneMappingExposure = 1.0;
 
   const scene = new THREE.Scene();
@@ -171,6 +170,7 @@ export function createShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions)
     bubbleField?.update(dt, t, cur, reduceMotion);
 
     renderer.render(scene, camera);
+    govern();
   });
 
   return {

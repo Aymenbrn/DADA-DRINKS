@@ -2,6 +2,7 @@
 // qui flottent autour de la canette, en profondeur. Peu d'objets, matières naturelles,
 // mouvement lent : un décor, pas un feu d'artifice.
 import * as THREE from "three";
+import { seg } from "./perf";
 
 type Maker = () => THREE.Object3D;
 
@@ -119,7 +120,7 @@ function leaf(color = 0x2f7d32, len = 0.7, width = 0.28): THREE.Object3D {
 
 function stem(points: [number, number, number][], radius = 0.02, color = 0x5d6b2c) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  return new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 8, false), matte(color, 0.7));
+  return new THREE.Mesh(new THREE.TubeGeometry(curve, 10, radius, 6, false), matte(color, 0.7));
 }
 
 /** Couleurs d'un agrume coupé */
@@ -209,7 +210,7 @@ function slice(fleshOut: number, fleshIn: number, skin: number, R = 0.85, inner 
 // ---------- Cerises ----------
 /** Une cerise : ronde un peu en cœur, creux profond à la queue, sillon sur un côté, petit bout dessous */
 function cherryGeo(r: number) {
-  const geo = new THREE.SphereGeometry(r, 72, 52);
+  const geo = new THREE.SphereGeometry(r, seg(72), seg(52));
   const pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
@@ -246,7 +247,7 @@ const cherryMat = () =>
  */
 function cherryStem(points: [number, number, number][], r0 = 0.019, r1 = 0.011) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const TS = 40, RS = 10;
+  const TS = seg(40), RS = 6;
   const geo = new THREE.TubeGeometry(curve, TS, 1, RS, false);
   const pos = geo.attributes.position, P = new THREE.Vector3(), v = new THREE.Vector3();
   const col = new Float32Array(pos.count * 3);
@@ -327,7 +328,7 @@ function lycheeSkinGeo(r = 0.32, thetaStart = 0, thetaLength = Math.PI) {
   return g;
 }
 function buildLycheeSkin(r: number, thetaStart: number, thetaLength: number) {
-  const geo = new THREE.SphereGeometry(r, 128, 96, 0, Math.PI * 2, thetaStart, thetaLength);
+  const geo = new THREE.SphereGeometry(r, seg(168), seg(126), 0, Math.PI * 2, thetaStart, thetaLength);
   const cells = spherePoints(420);
   // une teinte par écaille, pour l'aspect marbré du litchi
   const tones = [0xa8162f, 0xc22a3e, 0xd2475a, 0x8f1428, 0xc4583f, 0xb83a3a, 0xd9666a];
@@ -378,13 +379,13 @@ const lycheeFleshMat = () => {
   }
   return new THREE.MeshPhysicalMaterial({
     map: lycheeFleshTex, color: 0xffffff, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04,
-    transmission: 0.55, thickness: 0.6, ior: 1.36, attenuationColor: new THREE.Color(0xeee3cf), attenuationDistance: 0.5,
+    // pas de « transmission » : elle oblige à dessiner toute la scène deux fois
     sheen: 0.6, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.4,
   });
 };
 /** Chair irrégulière (pas une sphère parfaite) */
 function lycheeFleshGeo(r: number) {
-  const geo = new THREE.SphereGeometry(r, 64, 48);
+  const geo = new THREE.SphereGeometry(r, seg(64), seg(48));
   const pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
@@ -396,7 +397,7 @@ function lycheeFleshGeo(r: number) {
 }
 /** Noyau brun brillant, visible à travers la chair */
 const lycheeSeed = (r: number) => {
-  const geo = new THREE.SphereGeometry(r, 32, 24);
+  const geo = new THREE.SphereGeometry(r, 14, 10);
   geo.scale(0.85, 1.25, 0.85);
   return new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: 0x3a1c0e, roughness: 0.25, clearcoat: 1 }));
 };
@@ -597,7 +598,7 @@ function citrusWedge(skin: number, col: CitrusColors, skinMat?: THREE.Material):
   const faceMat = citrusFaceMat(col);
   const r = 0.36;
   const g = new THREE.Group();
-  const peel = new THREE.SphereGeometry(r, 48, 36, 0, Math.PI / 2);
+  const peel = new THREE.SphereGeometry(r, seg(48), seg(40), 0, Math.PI / 2);
   peel.scale(1, 1.15, 1);
   const pos = peel.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
@@ -710,7 +711,7 @@ function strawCalyx(full = true): THREE.Object3D {
 function strawberry(): THREE.Object3D {
   const g = new THREE.Group();
   const pts = strawCurve();
-  const geo = new THREE.LatheGeometry(pts, 72);
+  const geo = new THREE.LatheGeometry(pts, seg(88));
   const seeds = strawSeeds(pts);
   // petits creux autour de chaque graine, et légère irrégularité de la forme
   const pos = geo.attributes.position;
@@ -737,7 +738,7 @@ function strawberry(): THREE.Object3D {
   g.add(new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.9 })));
 
   // graines jaunes, posées à plat dans leurs creux
-  const seedMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 8, 6), new THREE.MeshPhysicalMaterial({ color: 0xf2cf62, roughness: 0.35, clearcoat: 0.6 }), seeds.length);
+  const seedMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.016, 5, 4), new THREE.MeshPhysicalMaterial({ color: 0xf2cf62, roughness: 0.35, clearcoat: 0.6 }), seeds.length);
   const d = new THREE.Object3D();
   seeds.forEach((sd, i) => {
     d.position.copy(sd.p).addScaledVector(sd.n, -0.004);
@@ -775,7 +776,7 @@ const peachSkinMat = () =>
 function peach(): THREE.Object3D {
   const g = new THREE.Group();
   const R = 0.45;
-  const geo = new THREE.SphereGeometry(R, 96, 64);
+  const geo = new THREE.SphereGeometry(R, seg(84), seg(60));
   const pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
@@ -803,7 +804,7 @@ function peach(): THREE.Object3D {
 // ---------- Pomme ----------
 // Profil lissé : creux marqué autour de la queue, épaules rondes, petit creux dessous
 const APPLE_PROF = [[0, -0.37], [0.07, -0.4], [0.18, -0.43], [0.31, -0.37], [0.41, -0.22], [0.46, -0.02], [0.45, 0.16], [0.39, 0.3], [0.27, 0.37], [0.15, 0.35], [0.07, 0.28], [0, 0.24]];
-const applePts = () => new THREE.SplineCurve(APPLE_PROF.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(56);
+const applePts = () => new THREE.SplineCurve(APPLE_PROF.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(seg(56));
 
 /** Peau de pomme verte : dégradé vert → jaune, joue dorée, stries, lenticelles, roussi autour de la queue */
 let appleSkinTex: THREE.Texture | null = null;
@@ -857,7 +858,7 @@ function appleStem() {
 
 function apple(): THREE.Object3D {
   const g = new THREE.Group();
-  const geo = new THREE.LatheGeometry(applePts(), 96);
+  const geo = new THREE.LatheGeometry(applePts(), seg(80));
   // légers lobes (5 bosses vers le bas) et petite asymétrie
   const pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
@@ -920,7 +921,7 @@ function facing(obj: THREE.Object3D): THREE.Object3D {
 /** Demi-fruit ellipsoïdal (mangue, pêche, melon) : la face coupée regarde l'écran */
 function halfEllipsoid(r: number, sx: number, sy: number, sz: number, skin: THREE.Material, face: THREE.Texture) {
   const g = new THREE.Group();
-  const back = new THREE.SphereGeometry(r, 56, 40, Math.PI, Math.PI); // moitié arrière (z ≤ 0)
+  const back = new THREE.SphereGeometry(r, seg(56), seg(48), Math.PI, Math.PI); // moitié arrière (z ≤ 0)
   back.scale(sx, sy, sz);
   g.add(new THREE.Mesh(back, skin));
   const f = new THREE.CircleGeometry(r, 64);
@@ -945,7 +946,7 @@ function halfLathe(prof: number[][], skin: THREE.Material, face: THREE.Texture) 
 
 // Mangue : forme en haricot, peau verte → jaune → rouge, petits points clairs
 function mangoGeo() {
-  const geo = new THREE.SphereGeometry(0.5, 120, 80);
+  const geo = new THREE.SphereGeometry(0.5, seg(84), seg(60));
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i) * 1.38, y = pos.getY(i) * 0.95, z = pos.getZ(i) * 0.78;
@@ -1203,7 +1204,7 @@ const melonSkinTex = () =>
 
 /** Sphère du melon creusée de dix sillons ; `phiStart`/`phiLen` pour n'en garder qu'une partie */
 function melonGeo(R: number, phiStart = 0, phiLen = Math.PI * 2) {
-  const geo = new THREE.SphereGeometry(R, 96, 64, phiStart, phiLen);
+  const geo = new THREE.SphereGeometry(R, seg(134, 60), seg(56), phiStart, phiLen);
   const pos = geo.attributes.position, uv = geo.attributes.uv, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
@@ -1432,8 +1433,8 @@ function lemonTextures() {
 function lemonDimpled(): THREE.Object3D {
   // profil lissé : petit téton en bas, corps ovale, petit téton à la queue
   const prof = [[0, -0.6], [0.035, -0.585], [0.06, -0.54], [0.12, -0.47], [0.24, -0.36], [0.33, -0.18], [0.36, 0], [0.33, 0.18], [0.24, 0.36], [0.12, 0.47], [0.07, 0.53], [0.045, 0.575], [0, 0.59]];
-  const pts = new THREE.SplineCurve(prof.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(64);
-  const geo = new THREE.LatheGeometry(pts, 96);
+  const pts = new THREE.SplineCurve(prof.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(seg(64));
+  const geo = new THREE.LatheGeometry(pts, seg(80));
   // légère asymétrie, comme un vrai fruit
   const pos = geo.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
@@ -1508,7 +1509,7 @@ function bubbles(): THREE.Object3D {
   const n = 3 + Math.floor(Math.random() * 4);
   for (let i = 0; i < n; i++) {
     const r = 0.04 + Math.random() * 0.1;
-    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), mat);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat);
     b.position.set((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.4);
     g.add(b);
   }
@@ -1632,7 +1633,7 @@ export function buildBubbleField(w: number, h: number, n = 70, o: { z0?: number;
       wob: 0.02 + rnd() * 0.03,
     };
   });
-  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 20, 14), bubbleMat(o.boost ?? 1), n);
+  const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 9), bubbleMat(o.boost ?? 1), n);
   mesh.frustumCulled = false;
   const d = new THREE.Object3D();
   return {
@@ -1695,11 +1696,16 @@ export function buildUniverse(slug: string, field?: { w: number; h: number; d?: 
   let enter = field ? 0 : 1;
   const items: { obj: THREE.Object3D; base: THREE.Vector3; spin: THREE.Vector3; phase: number; depth: number; steady: boolean; rx: number; ry: number; rz: number; rise: number; speed: number; startY: number; delay: number; dur: number }[] = [];
 
+  // chaque sorte de fruit n'est fabriquée qu'une fois ; les suivantes partagent sa géométrie et ses textures
+  const models = new Map<number, THREE.Object3D>();
   slots.forEach(([x, y, z, s], i) => {
+    const kind = i % recipe.makers.length;
     const maker = recipe.makers[i % recipe.makers.length];
     if (maker === bubbleCluster) return; // les bulles vivent dans le champ de fond (bulles de gaz espacées)
     // accueil : mangues entières plutôt que des moitiés vues de face (elles ressemblaient à des disques)
-    const obj = field && maker === mangoHalf ? mango() : maker();
+    const first = models.get(kind);
+    const obj = first ? first.clone() : field && maker === mangoHalf ? mango() : maker();
+    if (!first) models.set(kind, obj);
     obj.scale.setScalar(s * (recipe.scale ?? 1) * (0.9 + ((i * 37) % 10) / 50));
     const steady = !!obj.userData.steady;
     if (steady) obj.rotation.set(0.25 * Math.sin(i * 1.7), 0.35 * Math.cos(i * 1.3), 0.5 * Math.sin(i * 2.3));
@@ -1738,7 +1744,7 @@ export function buildUniverse(slug: string, field?: { w: number; h: number; d?: 
   }));
   const bubbles = nb
     ? new THREE.InstancedMesh(
-        new THREE.SphereGeometry(1, 20, 14),
+        new THREE.SphereGeometry(1, 14, 9),
         bubbleMat(),
         nb
       )

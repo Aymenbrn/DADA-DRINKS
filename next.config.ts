@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   // les visuels (étiquettes, photos) changent rarement : cache navigateur long
   async headers() {
     return [
-      { source: "/:dir(labels|brand|pro|news|story)/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }] },
+      { source: "/:dir(labels|models|brand|pro|news|story)/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" }] },
     ];
   },
 };

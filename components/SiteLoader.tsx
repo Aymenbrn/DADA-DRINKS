@@ -48,12 +48,12 @@ export default function SiteLoader() {
     const onLoad = () => { pageOk = true; };
     window.addEventListener("load", onLoad, { once: true });
 
-    // Étiquettes 3D de toute la gamme : téléchargées et préparées maintenant, réutilisées par toutes les scènes
-    // Mobile : les étiquettes ne sont chargées que par les scènes qui en ont besoin (économie de mémoire)
-    const smallScreen = window.innerWidth < 900;
+    // Étiquettes 3D de toute la gamme : préparées d'avance sur l'accueil seulement, où les 13 canettes sont visibles.
+    // Ailleurs et sur mobile, chaque scène ne charge que ce dont elle a besoin.
+    const skipLabels = window.innerWidth < 900 || window.location.pathname !== "/";
     // Modèle Blender de la canette, commun à toutes les scènes
     import("@/lib/can3d/canModel").then(({ preloadCan }) => preloadCan()).catch(() => undefined).finally(() => { labelsDone += 1; });
-    if (smallScreen) labelsDone += FLAVORS.length;
+    if (skipLabels) labelsDone += FLAVORS.length;
     else import("@/lib/can3d/labels")
       .then(({ getLabelImage }) => {
         for (const f of FLAVORS) {

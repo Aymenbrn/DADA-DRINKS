@@ -9,8 +9,8 @@ const cache = new Map<string, Promise<string>>();
 function frontImage(f: Flavor) {
   let p = cache.get(f.slug);
   if (!p) {
-    p = import("@/lib/can3d/labels").then(async ({ getRibbonLabel }) => {
-      const label = await getRibbonLabel(f);
+    p = import("@/lib/can3d/labels").then(async ({ getLabelImage }) => {
+      const label = await getLabelImage(f);
       const k = label.width / 2048;
       const sx = 192 * k, sw = 640 * k; // la face visible, centrée sur le logo
       const c = document.createElement("canvas");
