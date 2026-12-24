@@ -3,14 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { CAT_LABELS, FLAVORS as ALL_FLAVORS, pad } from "@/lib/flavors";
+import { CAT_LABELS, FLAVORS as ALL_FLAVORS, NEW_RELEASE, pad } from "@/lib/flavors";
 import type { createCarousel } from "@/lib/can3d/carousel";
 import BeachDecor from "@/components/BeachDecor";
 import { useAudience } from "@/components/AudienceContext";
 import AudienceSwitch from "@/components/AudienceSwitch";
 
-/** La nouveauté mise en avant à chaque ouverture / actualisation de la page */
-const NEW_RELEASE = "cola-cherry";
 /** Gamme de l'accueil : toutes les canettes, Cerise comprise */
 const FLAVORS = ALL_FLAVORS;
 

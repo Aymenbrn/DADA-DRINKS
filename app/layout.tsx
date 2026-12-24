@@ -46,12 +46,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="fr" className={`${montserrat.variable} ${anton.variable}`}>
       <body>
         <CartProvider>
+          {/* en premier : affiché avant même que le reste de la page soit reçu */}
+          <SiteLoader />
           <a href="#contenu" className="skip-link">Aller au contenu</a>
           <Header />
           <div id="contenu">{children}</div>
           <Footer />
           <ScrollTop />
-          <SiteLoader />
           <NavLoader />
           <HomeTop />
         </CartProvider>

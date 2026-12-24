@@ -50,3 +50,24 @@ export function createGovernor(renderer: THREE.WebGLRenderer) {
     } else before = 0;
   };
 }
+
+/**
+ * Prépare les matières d'un objet sur la carte graphique sans figer la page (compilation en parallèle),
+ * avant de l'afficher. Se termine toujours, au plus tard après `max` ms.
+ */
+export function prepare(renderer: THREE.WebGLRenderer, obj: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, max = 5000) {
+  type Compile = (o: THREE.Object3D, c: THREE.Camera, s: THREE.Scene) => Set<THREE.Material>;
+  const mats = [...(renderer.compile as unknown as Compile).call(renderer, obj, camera, scene)];
+  const t0 = performance.now();
+  return new Promise<void>((done) => {
+    const check = () => {
+      const waiting = mats.some((m) => {
+        const p = (renderer.properties.get(m) as { currentProgram?: { isReady?: () => boolean } }).currentProgram;
+        return p?.isReady ? !p.isReady() : false;
+      });
+      if (!waiting || performance.now() - t0 > max) done();
+      else window.setTimeout(check, 16);
+    };
+    check();
+  });
+}

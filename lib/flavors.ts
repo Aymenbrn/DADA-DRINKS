@@ -209,3 +209,6 @@ export function mix(hex: string, t: number): string {
 }
 
 export const pad = (i: number) => String(i + 1).padStart(2, "0");
+
+/** La nouveauté mise au centre de l'accueil (et dans l'écran de chargement : public/loader) */
+export const NEW_RELEASE = "cola-cherry";

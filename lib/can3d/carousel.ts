@@ -2,7 +2,7 @@
 // posée sur un podium métallique, plus grande, inclinée, qui suit la souris ; l'univers de sa saveur
 // flotte derrière elle. Flèches, clavier, clic sur une canette ou glisser pour changer de saveur.
 import * as THREE from "three";
-import { createGovernor, createRenderer } from "./perf";
+import { createGovernor, createRenderer, prepare } from "./perf";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
 import { getLabelImage, type LabelImage } from "./labels";
@@ -78,54 +78,64 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     spin.add(lid);
     group.userData.index = i;
     scene.add(group);
-    return { group, spin, bodyMat, lid, x: 0, y: 0, z: 0, s: 1 };
+    // shown : 0 cachée hors champ, 1 en place ; ok : étiquette posée (ou abandonnée)
+    return { group, spin, bodyMat, lid, shown: i === opts.start ? 1 : 0, ok: false };
   });
 
-  // Étiquettes : la canette du centre d'abord, puis ses voisines
+  // Ordre d'arrivée : 1) la canette du centre, seule, en pleine définition ; dès qu'elle est prête, l'accueil s'ouvre ;
+  // 2) les fruits et les bulles ; 3) les autres canettes, des plus proches aux plus lointaines.
   let disposed = false;
+  let core = false; // la canette du centre est prête à être dessinée
+  const nextFrame = () => new Promise<void>((r) => window.setTimeout(r, 30));
+  const dress = (i: number, img: LabelImage) => {
+    const m = cans[i].bodyMat, old = m.map;
+    m.map = toTexture(img, maxAniso);
+    m.color.set(0xffffff);
+    m.needsUpdate = true;
+    old?.dispose();
+    cans[i].ok = true;
+  };
+  const sharpened = new Set<number>();
+  /** Étiquette en pleine définition, pour la canette au centre */
+  const sharpen = async (i: number) => {
+    if (sharpened.has(i)) return;
+    sharpened.add(i);
+    try {
+      const img = await getLabelImage(flavors[i], true);
+      if (!disposed) dress(i, img);
+    } catch {
+      sharpened.delete(i); // un nouvel essai reste possible ; la canette garde sa couleur unie
+    }
+  };
   (async () => {
-    await geo.ready.catch(() => undefined);
+    await Promise.all([geo.ready.catch(() => undefined), sharpen(opts.start)]);
     if (disposed) return;
-    const order = [...Array(n).keys()].sort((a, b) => {
+    await prepare(renderer, cans[opts.start].group, camera, scene);
+    if (disposed) return;
+    core = true;
+    await nextFrame();
+    if (disposed) return;
+    opts.onReady?.();
+    await nextFrame();
+    if (disposed) return;
+    startDecor();
+    const order = [...Array(n).keys()].filter((i) => i !== opts.start).sort((a, b) => {
       const da = Math.abs(((a - opts.start + n + n / 2) % n) - n / 2);
       const db = Math.abs(((b - opts.start + n + n / 2) % n) - n / 2);
       return da - db;
     });
-    let first = true;
-    for (const i of order) {
-      try {
-        const img = await getLabelImage(flavors[i]); // même étiquette que sur les fiches produit
-        if (disposed) return;
-        const c = cans[i];
-        if (c.bodyMat.map) continue; // déjà en pleine définition
-        c.bodyMat.map = toTexture(img, maxAniso);
-        c.bodyMat.color.set(0xffffff);
-        c.bodyMat.needsUpdate = true;
-      } catch {
-        // la canette garde sa couleur unie
-      }
-      if (first) {
-        first = false;
-        opts.onReady?.();
-      }
+    const images = order.map((i) => getLabelImage(flavors[i]).catch(() => null)); // téléchargées ensemble
+    for (let k = 0; k < order.length; k++) {
+      const img = await images[k];
+      if (disposed) return;
+      const c = cans[order[k]];
+      if (img && !c.bodyMat.map) dress(order[k], img);
+      if (img) renderer.initTexture(c.bodyMat.map!); // envoyée d'avance à la carte graphique, une par une
+      c.ok = true;
+      await nextFrame();
+      if (disposed) return;
     }
   })();
-
-  // La canette mise au centre reçoit son étiquette en pleine définition
-  const sharpened = new Set<number>();
-  const sharpen = (i: number) => {
-    if (sharpened.has(i)) return;
-    sharpened.add(i);
-    getLabelImage(flavors[i], true).then((img) => {
-      if (disposed) return;
-      const m = cans[i].bodyMat, old = m.map;
-      m.map = toTexture(img, maxAniso);
-      m.color.set(0xffffff);
-      m.needsUpdate = true;
-      old?.dispose();
-    }).catch(() => sharpened.delete(i));
-  };
-  sharpen(opts.start);
 
   // ---------- Podium métallique sous la canette du centre ----------
   const CENTER_S = 1.4, CAN_Y = 0.45; // la canette du centre, nettement plus grande
@@ -169,7 +179,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
 
   // ---------- Univers de la saveur au centre ----------
   const UNI_S = 0.92;
-  type Uni = { u: ReturnType<typeof buildUniverse>; p: number; target: number };
+  type Uni = { u: ReturnType<typeof buildUniverse>; p: number; target: number; ok: boolean }; // ok : matières prêtes
   const universes: Uni[] = [];
   const showUniverse = (i: number) => {
     universes.forEach((x) => (x.target = 0));
@@ -180,14 +190,22 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     u.group.position.set(0, CAN_Y, -1.6);
     u.group.scale.setScalar(UNI_S);
     u.setEnter(0);
-    scene.add(u.group);
-    universes.push({ u, p: 0, target: 1 });
+    u.group.visible = false;
+    const x: Uni = { u, p: 0, target: 1, ok: false };
+    universes.push(x);
+    prepare(renderer, u.group, camera, scene).then(() => {
+      x.ok = true;
+      if (disposed) return;
+      u.group.visible = true;
+      scene.add(u.group);
+    });
   };
 
   // ---------- Sélection ----------
   let sel = opts.start; // entier continu (peut dépasser n), affiché modulo n
   let pos = sel; // position animée du ruban
   let vel = 0;
+  let decor = false; // fruits et bulles lancés
   const fogTarget = backdropColor(flavors[opts.start]);
   const rimTarget = new THREE.Color(flavors[opts.start].hi);
   const ringTarget = new THREE.Color(flavors[opts.start].hi);
@@ -198,8 +216,8 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     fogTarget.copy(backdropColor(flavors[i]));
     rimTarget.set(flavors[i].hi);
     ringTarget.set(flavors[i].hi);
-    showUniverse(i);
-    sharpen(i);
+    if (decor) showUniverse(i);
+    void sharpen(i);
     if (notify) opts.onSelect?.(i);
   };
 
@@ -269,26 +287,34 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   });
   ro.observe(canvas);
   resize();
-  uniAspect = camera.aspect;
-  showUniverse(opts.start);
 
   // Bulles permanentes en fond, derrière les fruits : elles continuent de monter pendant les changements de saveur
-  const bubbleField = (() => {
+  let bubbleField: ReturnType<typeof buildBubbleField> | null = null;
+  function startDecor() {
+    decor = true;
+    uniAspect = camera.aspect;
+    showUniverse(mod(sel, n));
     const dist = camera.position.z + 13.5; // plan du fond des bulles
     const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * dist;
     const b = buildBubbleField(hh * Math.max(camera.aspect, 1.9) * 1.05, hh + 0.5, window.innerWidth < 900 ? 160 : 340, { z0: 0, zSpan: 5, size: 5.4, perLane: 3, boost: 1.7 }); // bulles accentuées
     b.mesh.position.set(0, CAN_Y - 1.2, -11);
-    scene.add(b.mesh);
-    return b;
-  })();
+    bubbleField = b;
+    prepare(renderer, b.mesh, camera, scene).then(() => { if (!disposed) scene.add(b.mesh); });
+  }
   let visible = true;
   const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
   io.observe(canvas);
 
   // ---------- Boucle ----------
   const clock = new THREE.Clock();
+  // Entrée en scène. Tant que l'écran de chargement est là, la canette du centre garde la pose exacte de son image
+  // (public/loader) ; une fois le fondu terminé, elle se met à flotter et les autres arrivent par les côtés.
+  const root = document.documentElement;
+  const HOLD = root.classList.contains("is-loading") ? 1.15 : 0; // durée du fondu, en secondes
+  let open = 0; // temps écoulé depuis l'ouverture
+  let calm = HOLD ? 0 : 1; // amplitude des mouvements libres
   renderer.setAnimationLoop(() => {
-    if (!visible) return;
+    if (!visible || !core) return;
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
     const k = (rate: number) => 1 - Math.exp(-dt * rate);
@@ -299,7 +325,9 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       vel += ((sel - pos) * STIFF - vel * DAMP) * dt;
       pos += vel * dt;
     }
-    cur.lerp(mouse, k(4));
+    if (open > 0 || !root.classList.contains("is-loading")) open += dt;
+    if (open > HOLD) calm += (1 - calm) * k(1.6);
+    cur.lerp(mouse, k(4)).multiplyScalar(calm > 0.999 ? 1 : calm);
 
     // Couronne de canettes d'un bord à l'autre de l'écran, en vague, chacune avec son inclinaison ;
     // celle du centre est éclairée, les autres restent dans la pénombre
@@ -315,14 +343,17 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       const focus = Math.max(0, 1 - a); // 1 au centre, 0 dès la voisine
       const out = Math.min(1, a);
       const far = Math.max(0, a - 1);
-      const bob = reduceMotion ? 0 : Math.sin(t * 0.8 + i * 1.9) * 0.08;
+      const bob = reduceMotion ? 0 : Math.sin(t * 0.8 + i * 1.9) * 0.08 * calm;
+      // les canettes de côté entrent l'une après l'autre dès que leur étiquette est prête
+      if ((c.ok && open > HOLD * 0.45 + a * 0.09) || focus > 0) c.shown = reduceMotion || focus > 0.5 ? 1 : c.shown + (1 - c.shown) * k(3.2);
+      const away = 1 - c.shown;
       c.group.position.set(
-        sg * (out * S0 + far * S),
+        sg * (out * S0 + far * S + away * 7),
         CAN_Y + 0.85 * Math.sin(d * 0.45) - far * far * 0.05 + bob - focus * 0.25,
         -a * 0.25 - d * d * 0.04 + focus * 0.9
       );
       c.group.scale.setScalar(G * (1 + focus * (CENTER_S - 1)));
-      c.group.visible = a < n / 2 - 0.3;
+      c.group.visible = c.shown > 0.01 && a < n / 2 - 0.3;
       // inclinaison propre à chaque canette ; la canette du centre penche vers la gauche,
       // le mouvement du carrousel les fait balancer
       const lean = -0.06 - 0.22 * (0.5 + 0.5 * Math.sin(i * 2.7 + 0.6));
@@ -333,7 +364,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
         out * lean + focus * (0.2 - cur.x * 0.06) + sway * (0.6 + 0.4 * out)
       );
       // la canette du centre tourne doucement vers le curseur
-      const idle = reduceMotion ? 0 : Math.sin(t * 0.45) * 0.18;
+      const idle = reduceMotion ? 0 : Math.sin(t * 0.45) * 0.18 * calm;
       const targetSpin = focus * (idle + cur.x * 0.55);
       c.spin.rotation.y += (targetSpin - c.spin.rotation.y) * k(6);
       // pénombre des canettes de côté
@@ -350,16 +381,16 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     ringMat.color.lerp(ringTarget, k(4));
     podium.rotation.y = cur.x * 0.15;
 
-    bubbleField.update(dt, t, cur, reduceMotion);
+    bubbleField?.update(dt, t, cur, reduceMotion);
 
     // Univers : l'ancien s'efface, le nouveau apparaît
     for (let j = universes.length - 1; j >= 0; j--) {
       const x = universes[j];
       // les fruits arrivent par le haut ; les précédents continuent leur chute par le bas
-      x.p += (x.target - x.p) * k(x.target ? 2.4 : 3);
+      if (x.ok && open > HOLD * 0.6) x.p += (x.target - x.p) * k(x.target ? 2.4 : 3);
       x.u.setEnter(x.p);
       x.u.update(dt, t, cur, reduceMotion);
-      if (x.target === 0 && x.p < 0.01) {
+      if (x.ok && x.target === 0 && x.p < 0.01) {
         scene.remove(x.u.group);
         x.u.dispose();
         universes.splice(j, 1);
@@ -390,7 +421,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointerup", onUp);
       universes.forEach((x) => x.u.dispose());
-      bubbleField.dispose();
+      bubbleField?.dispose();
       cans.forEach((c) => {
         c.bodyMat.map?.dispose();
         c.bodyMat.dispose();

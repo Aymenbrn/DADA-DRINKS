@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import DadaFill from "@/components/DadaFill";
+import CanFill from "@/components/CanFill";
 
 /**
  * Chargement long entre deux pages : si la nouvelle page met plus de 450 ms à arriver,
- * le logo Dada qui se remplit s'affiche en plein écran, jusqu'à son arrivée.
+ * la canette Dada qui se remplit s'affiche en plein écran, jusqu'à son arrivée.
  * (Remplace le fichier loading.tsx, qui dupliquait le contenu de la page dans le document.)
  */
 export default function NavLoader() {
@@ -35,8 +35,8 @@ export default function NavLoader() {
 
   if (!show) return null;
   return (
-    <div className="page-loading">
-      <DadaFill size={260} label="Chargement de la page…" />
+    <div className="page-loading" role="status" aria-label="Chargement de la page">
+      <div className="page-loading-can"><CanFill loop /></div>
       <p className="site-loader-text">Ça se remplit…</p>
     </div>
   );

@@ -2,22 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FLAVORS, flavorHref } from "@/lib/flavors";
+import { FLAVORS, NEW_RELEASE, flavorHref } from "@/lib/flavors";
+import CanFill from "@/components/CanFill";
 
 /**
  * Écran de chargement au démarrage (ou au rafraîchissement) du site :
- * fond noir, grand logo Dada au centre qui se remplit comme une canette de boisson.
+ * la canette Dada se remplit de boisson, son logo s'allume à mesure que le niveau monte.
+ * Sur l'accueil, elle est placée exactement comme la canette 3D du centre : à la fin, l'une se fond dans l'autre.
  *
- * Il sert surtout à préparer le site pendant qu'il s'affiche :
- *  - les étiquettes 3D des 13 canettes (téléchargées et décodées une fois pour toutes),
- *  - la scène 3D de la page ouverte (canettes de l'accueil ou fiche produit),
- *  - les polices,
- *  - puis, en tâche de fond, les pages principales et les modules 3D pro, pour une navigation instantanée.
- * Le niveau de remplissage suit l'avancement réel de ces tâches.
- * Il ne réapparaît pas lors de la navigation interne.
+ * Seul l'essentiel est attendu : la canette du centre (modèle, étiquette, matières prêtes) et les polices.
+ * Le reste (12 autres canettes, fruits, pages suivantes) se prépare ensuite, sans retarder l'ouverture.
+ * Le niveau de remplissage suit l'avancement réel. L'écran ne réapparaît pas lors de la navigation interne.
  */
 const MAX_WAIT_MS = 9000; // au-delà, on montre le site quoi qu'il arrive
-const MIN_SHOW_MS = 900; // le temps de voir le remplissage
+const MIN_SHOW_MS = 1300; // le temps de voir le remplissage
+const FULL_MS = 620; // canette pleine : l'éclat du logo
+const FADE_MS = 1500; // durée totale du fondu (voir .site-loader.is-done)
 
 /** Pages préchargées pendant le chargement (navigation instantanée ensuite) */
 const ROUTES = ["/boutique", "/professionnels", "/notre-histoire", "/collaborations", "/actualites", "/panier"];
@@ -26,41 +26,26 @@ export default function SiteLoader() {
   const router = useRouter();
   const [gone, setGone] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const fillRef = useRef<HTMLDivElement>(null);
   const pctRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const root = rootRef.current;
-    const fill = fillRef.current;
-    if (!root || !fill) return;
+    if (!root) return;
     document.documentElement.classList.add("is-loading");
 
     const t0 = performance.now();
     let alive = true;
 
     // ——— Tâches suivies (avec leur poids dans la jauge) ———
-    let fontsOk = false;
-    let pageOk = document.readyState === "complete";
-    let labelsDone = 0;
-    const labelsTotal = FLAVORS.length + 1; // + le modèle 3D de la canette
-
-    document.fonts?.ready.then(() => { fontsOk = true; }).catch(() => { fontsOk = true; });
-    const onLoad = () => { pageOk = true; };
-    window.addEventListener("load", onLoad, { once: true });
-
-    // Étiquettes 3D de toute la gamme : préparées d'avance sur l'accueil seulement, où les 13 canettes sont visibles.
-    // Ailleurs et sur mobile, chaque scène ne charge que ce dont elle a besoin.
-    const skipLabels = window.innerWidth < 900 || window.location.pathname !== "/";
-    // Modèle Blender de la canette, commun à toutes les scènes
-    import("@/lib/can3d/canModel").then(({ preloadCan }) => preloadCan()).catch(() => undefined).finally(() => { labelsDone += 1; });
-    if (skipLabels) labelsDone += FLAVORS.length;
-    else import("@/lib/can3d/labels")
-      .then(({ getLabelImage }) => {
-        for (const f of FLAVORS) {
-          getLabelImage(f).catch(() => undefined).finally(() => { labelsDone += 1; });
-        }
-      })
-      .catch(() => { labelsDone += FLAVORS.length; });
+    const home = window.location.pathname === "/";
+    if (!home) root.classList.add("is-inner"); // pas de canette 3D à rejoindre : simple fondu
+    let fontsOk = false, modelOk = false, labelOk = !home;
+    document.fonts?.ready.catch(() => undefined).then(() => { fontsOk = true; });
+    import("@/lib/can3d/canModel").then(({ preloadCan }) => preloadCan()).catch(() => undefined).finally(() => { modelOk = true; });
+    if (home) {
+      const center = FLAVORS.find((f) => f.slug === NEW_RELEASE) ?? FLAVORS[0];
+      import("@/lib/can3d/labels").then(({ getLabelImage }) => getLabelImage(center, true)).catch(() => undefined).finally(() => { labelOk = true; });
+    }
 
     const sceneOk = () => {
       // seulement les scènes réellement affichées
@@ -79,50 +64,48 @@ export default function SiteLoader() {
       import("@/lib/can3d/showcase").catch(() => undefined);
       import("@/lib/can3d/pallet").catch(() => undefined);
       import("@/lib/can3d/fridge").catch(() => undefined);
-    }, 1200);
+    }, 3500);
 
-    const progress = () =>
-      (fontsOk ? 0.1 : 0) +
-      (pageOk ? 0.15 : 0) +
-      0.45 * (labelsDone / labelsTotal) +
-      (sceneOk() ? 0.3 : 0);
+    const progress = () => (fontsOk ? 0.15 : 0) + (modelOk ? 0.25 : 0) + (labelOk ? 0.2 : 0) + (sceneOk() ? 0.4 : 0);
 
     let shown = 0; // niveau affiché (0 → 1)
     let finishing = false;
-    let raf = 0;
+    let timer = 0;
 
     const finish = () => {
       if (finishing || !alive) return;
       finishing = true;
-      root.classList.add("is-done");
-      document.documentElement.classList.remove("is-loading");
-      window.setTimeout(() => alive && setGone(true), 750);
+      root.style.setProperty("--lvl", "1");
+      root.classList.add("is-full"); // l'étiquette apparaît, le logo s'illumine
+      window.setTimeout(() => {
+        if (!alive) return;
+        root.classList.add("is-done"); // le noir s'efface, puis la canette se fond dans la 3D
+        document.documentElement.classList.remove("is-loading");
+        window.setTimeout(() => alive && setGone(true), FADE_MS);
+      }, FULL_MS);
     };
 
+    const STEP = 60; // le niveau est recalculé ~16 fois par seconde ; le CSS lisse le mouvement entre deux
     const tick = (now: number) => {
       const t = now - t0;
       const real = progress();
       const allOk = real >= 0.999 || t > MAX_WAIT_MS;
-      // La jauge suit l'avancement réel ; elle ne déborde jamais au-delà de ce qui est vraiment chargé
-      const target = allOk && t > MIN_SHOW_MS ? 1 : Math.min(0.96, Math.max(0.06, real));
-      shown += (target - shown) * (target === 1 ? 0.14 : 0.08);
-      if (target === 1 && 1 - shown < 0.004) shown = 1;
-
-      const h = fill.clientHeight;
-      fill.style.setProperty("--lvl", `${(shown * (h + 18) - 18).toFixed(1)}px`);
-      fill.style.setProperty("--wx", `${(t * 0.09) % 120}px`);
-      fill.style.setProperty("--wx2", `${(-t * 0.06) % 120}px`);
+      // La jauge suit l'avancement réel (avec un léger frémissement quand elle attend), sans jamais mentir sur la fin
+      const target = allOk ? 1 : Math.min(0.93, Math.max(0.1, real) + 0.05 * (1 - Math.exp(-t / 2500)));
+      const pace = allOk ? STEP / Math.max(320, MIN_SHOW_MS - t) : 0;
+      shown = allOk ? Math.min(1, shown + Math.max((1 - shown) * 0.16, pace * (1 - shown))) : shown + (target - shown) * 0.14;
+      if (allOk && t > MIN_SHOW_MS && shown > 0.985) shown = 1;
+      root.style.setProperty("--lvl", shown.toFixed(3));
       if (pctRef.current) pctRef.current.textContent = `${Math.round(shown * 100)}`;
-
       if (shown >= 1) {
-        window.setTimeout(finish, 200);
+        window.setTimeout(finish, 120);
         return;
       }
       schedule();
     };
     // Minuteur plutôt que requestAnimationFrame : le chargement avance même si l'affichage est suspendu
     const schedule = () => {
-      raf = window.setTimeout(() => tick(performance.now()), 16) as unknown as number;
+      timer = window.setTimeout(() => tick(performance.now()), STEP) as unknown as number;
     };
     schedule();
     // Filet de sécurité : le site s'affiche quoi qu'il arrive
@@ -130,11 +113,9 @@ export default function SiteLoader() {
 
     return () => {
       alive = false;
-      cancelAnimationFrame(raf);
-      window.clearTimeout(raf);
+      window.clearTimeout(timer);
       window.clearTimeout(safety);
       window.clearTimeout(warm);
-      window.removeEventListener("load", onLoad);
       document.documentElement.classList.remove("is-loading");
     };
   }, []);
@@ -143,23 +124,8 @@ export default function SiteLoader() {
 
   return (
     <div ref={rootRef} className="site-loader" role="status" aria-live="polite" aria-label="Chargement du site Dada Drinks">
-      <div className="site-loader-glow" aria-hidden="true" />
-      <div className="site-loader-logo" aria-hidden="true">
-        {/* Logo « vide » : la canette avant le remplissage */}
-        <img className="site-loader-empty" src="/brand/dada-logo.webp" alt="" width={750} height={303} />
-        {/* Boisson : le vrai logo, révélé de bas en haut sous une surface en vague */}
-        <div ref={fillRef} className="site-loader-fill">
-          <img src="/brand/dada-logo.webp" alt="" width={750} height={303} />
-          <span className="site-loader-inlogo">
-          <span className="site-loader-sheen" />
-          <span className="site-loader-bubbles">
-            {Array.from({ length: 14 }, (_, i) => (
-              <i key={i} style={{ left: `${(i * 53) % 96 + 2}%`, animationDelay: `${(i * 0.37) % 2.4}s`, animationDuration: `${1.6 + (i % 5) * 0.35}s`, width: 4 + (i % 4) * 2, height: 4 + (i % 4) * 2 }} />
-            ))}
-          </span>
-          </span>
-        </div>
-      </div>
+      <div className="site-loader-bg" aria-hidden="true"><div className="site-loader-glow" /></div>
+      <div className="site-loader-stage" aria-hidden="true"><CanFill /></div>
       <p className="site-loader-text">
         Ça se remplit… <span ref={pctRef}>0</span>&nbsp;%
       </p>
