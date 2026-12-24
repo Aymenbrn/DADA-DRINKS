@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const URL = "/models/canette.v2.glb";
+const URL = "/models/canette.v3.glb";
 type Source = Record<string, THREE.BufferGeometry>;
 let source: Promise<Source> | null = null;
 
@@ -41,20 +41,25 @@ export const preloadCan = () => loadSource().then(() => undefined);
 export function canGeometry(low = false) {
   const body = new THREE.BufferGeometry();
   const metal = new THREE.BufferGeometry();
+  /** Couvercle et fond un peu simplifiés, pour les canettes qui ne sont pas au premier plan */
+  const metalMid = new THREE.BufferGeometry();
   let disposed = false;
   const ready = loadSource().then((src) => {
     if (disposed) return;
     body.copy(src[low ? "BodyLow" : "Body"]);
     metal.copy(src[low ? "MetalLow" : "Metal"]);
+    if (!low) metalMid.copy(src.MetalMid);
   });
   return {
     body,
     metal,
+    metalMid,
     ready,
     dispose() {
       disposed = true;
       body.dispose();
       metal.dispose();
+      metalMid.dispose();
     },
   };
 }

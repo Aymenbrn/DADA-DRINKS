@@ -13,6 +13,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { FLAVORS } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
 import { canGeometry } from "./canModel";
+import { canMaterials } from "./canMaterial";
 
 export const STORY_CHAPTERS = 8;
 
@@ -106,7 +107,8 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   hero.add(wire);
 
   // Métal du haut et du bas (canette réelle)
-  const metalMat = track(fadeable(new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 1, roughness: 0.22, envMapIntensity: 0.7 })));
+  const mats = track(canMaterials(renderer));
+  const metalMat = track(fadeable(mats.metal()));
   const metal = new THREE.Group();
   const geo = track(canGeometry()); // modèle Blender
   const geoShelf = track(canGeometry(true)); // version légère pour le rayon
@@ -283,7 +285,7 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
   hero.add(glass);
 
   // 3) Le renouveau : le design actuel (Cola Cherry, la nouveauté)
-  const labelMat = track(fadeable(new THREE.MeshPhysicalMaterial({ color: 0x892d73, metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.6 })));
+  const labelMat = track(fadeable(mats.body(0x892d73)));
   const labelled = new THREE.Mesh(geo.body, labelMat);
   hero.add(labelled);
 
@@ -654,7 +656,7 @@ export function createStory(canvas: HTMLCanvasElement, opts: { onReady?: () => v
         if (giants.includes(k)) mkCan(giantMats[(k + 30) % 3], x, y, z, sc * 1.12, 1.08);
         else {
           const f = FLAVORS[fi++ % FLAVORS.length];
-          const mat = track(fadeable(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(f.c), metalness: 0.45, roughness: 0.3, clearcoat: 1 })));
+          const mat = track(fadeable(mats.body(f.c)));
           shelfCans.push({ mesh: mkCan(mat, x, y, z), mat });
         }
       }

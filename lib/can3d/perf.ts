@@ -10,9 +10,9 @@ export const seg = (n: number, floor = 8) => Math.max(floor, Math.round(n * (isL
 
 export function createRenderer(canvas: HTMLCanvasElement, card = false) {
   const small = window.innerWidth < 900;
-  const max = small ? (card ? 1.25 : 1.4) : 1.6;
+  const max = small ? (card ? 1.5 : 1.75) : 2;
   const ratio = Math.min(window.devicePixelRatio, max);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !small, alpha: true, stencil: false, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !small || !card, alpha: true, stencil: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(ratio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -25,7 +25,8 @@ export function createRenderer(canvas: HTMLCanvasElement, card = false) {
  * À appeler à chaque image dessinée.
  */
 export function createGovernor(renderer: THREE.WebGLRenderer) {
-  let last = 0, n = 0, sum = 0, wait = 40, steps = 0, before = 0, done = false;
+  const floor = Math.min(renderer.getPixelRatio(), 1.25); // en dessous, le logo perdrait sa netteté
+  let last = 0, n = 0, sum = 0, wait = 40, steps = 0, before = 0, prev = 0, done = false;
   return () => {
     if (done) return;
     const now = performance.now(), dt = now - last;
@@ -38,13 +39,14 @@ export function createGovernor(renderer: THREE.WebGLRenderer) {
     n = sum = 0;
     const ratio = renderer.getPixelRatio();
     if (before && avg > before * 0.93) {
-      renderer.setPixelRatio(ratio / 0.8);
+      renderer.setPixelRatio(prev);
       done = true;
-    } else if (avg > 22 && steps < 3 && ratio * 0.8 >= 0.7) {
+    } else if (avg > 22 && steps < 3 && ratio > floor) {
       before = avg;
+      prev = ratio;
       steps++;
       wait = 20;
-      renderer.setPixelRatio(ratio * 0.8);
+      renderer.setPixelRatio(Math.max(floor, ratio * 0.8));
     } else before = 0;
   };
 }

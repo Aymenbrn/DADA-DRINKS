@@ -8,9 +8,9 @@ import { isLightDevice } from "./perf";
 export type LabelImage = HTMLCanvasElement | HTMLImageElement;
 const cache = new Map<string, Promise<LabelImage>>();
 
-async function load(slug: string): Promise<LabelImage> {
+async function load(slug: string, hd: boolean): Promise<LabelImage> {
   const im = new Image();
-  im.src = `/labels/v2/${isLightDevice() ? "m/" : ""}${slug}.webp`;
+  im.src = `/labels/v2/${isLightDevice() ? (hd ? "" : "m/") : hd ? "hd/" : ""}${slug}.webp`;
   await im.decode();
   if (im.width > im.height) return im;
   const c = document.createElement("canvas");
@@ -22,13 +22,14 @@ async function load(slug: string): Promise<LabelImage> {
   return c;
 }
 
-/** Image de l'étiquette d'une saveur (mise en cache) */
-export function getLabelImage(f: Flavor) {
-  let p = cache.get(f.slug);
+/** Image de l'étiquette d'une saveur (mise en cache) ; `hd` : pleine définition, pour la canette au premier plan */
+export function getLabelImage(f: Flavor, hd = false) {
+  const key = f.slug + (hd ? "@hd" : "");
+  let p = cache.get(key);
   if (!p) {
-    p = load(f.slug);
-    p.catch(() => cache.delete(f.slug)); // un nouvel essai reste possible (réseau instable)
-    cache.set(f.slug, p);
+    p = load(f.slug, hd);
+    p.catch(() => cache.delete(key)); // un nouvel essai reste possible (réseau instable)
+    cache.set(key, p);
   }
   return p;
 }

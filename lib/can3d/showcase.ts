@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
 import { canGeometry } from "./canModel";
+import { canMaterials } from "./canMaterial";
 import { buildUniverse, buildBubbleField } from "./universe";
 
 export type ShowcaseOptions = {
@@ -59,17 +60,16 @@ export function createShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions)
   const can = new THREE.Group();
   rig.add(can);
 
-  const metal = new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 1, roughness: 0.22, envMapIntensity: 0.6 });
+  const mats = canMaterials(renderer);
+  const metal = mats.metal();
   const geo = canGeometry(); // modèle Blender
-  can.add(new THREE.Mesh(geo.metal, metal));
+  can.add(new THREE.Mesh(opts.cardMode ? geo.metalMid : geo.metal, metal));
 
   // Corps imprimé : encre sur aluminium, vernis brillant
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(opts.flavor.c), metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.55,
-  });
+  const bodyMat = mats.body(opts.flavor.c);
   can.add(new THREE.Mesh(geo.body, bodyMat));
 
-  Promise.all([getLabelImage(opts.flavor), geo.ready]).then(([img]) => { // cartes et fiches : même étiquette
+  Promise.all([getLabelImage(opts.flavor, !opts.cardMode), geo.ready]).then(([img]) => { // cartes et fiches : même étiquette
     const tex = img instanceof HTMLCanvasElement ? new THREE.CanvasTexture(img) : new THREE.Texture(img);
     tex.needsUpdate = true;
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -182,6 +182,7 @@ export function createShowcase(canvas: HTMLCanvasElement, opts: ShowcaseOptions)
       section.removeEventListener("pointerleave", onLeave);
       bodyMat.map?.dispose();
       geo.dispose();
+      mats.dispose();
       universe?.dispose();
       bubbleField?.dispose();
       pmrem.dispose();

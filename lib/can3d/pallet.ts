@@ -5,6 +5,7 @@ import { createGovernor, createRenderer } from "./perf";
 import { getFlavor } from "@/lib/flavors";
 import { getLabelImage } from "./labels";
 import { canGeometry } from "./canModel";
+import { canMaterials } from "./canMaterial";
 
 const BASE = "/pro/pallet";
 /** Étages du bas vers le haut, chacun : saveur de gauche, saveur de droite (+ couleur du plateau) */
@@ -101,7 +102,8 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
   root.add(pallet);
 
   // ---------- Plateaux et canettes ----------
-  const lidMat = track(new THREE.MeshStandardMaterial({ color: 0xd7dade, metalness: 0.9, roughness: 0.28 }));
+  const mats = track(canMaterials(renderer));
+  const lidMat = track(mats.metal());
   // modèle Blender (version légère), ramené à la taille réelle
   const geo = track(canGeometry(true));
   const CAN_S = CAN_H / 5.33;
@@ -134,7 +136,7 @@ export function createPallet(canvas: HTMLCanvasElement, opts: { onReady?: () => 
       const plain = track(new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
       const printed = track(new THREE.MeshStandardMaterial({ map: band, roughness: 0.6 }));
       // étiquette : la même que partout ailleurs sur le site
-      const canMat = track(new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.32 }));
+      const canMat = track(mats.body(color));
       const flavor = getFlavor(name);
       if (flavor) {
         pending++;

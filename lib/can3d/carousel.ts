@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Flavor } from "@/lib/flavors";
 import { getLabelImage, type LabelImage } from "./labels";
 import { canGeometry } from "./canModel";
+import { canMaterials } from "./canMaterial";
 import { buildUniverse, buildBubbleField } from "./universe";
 import { backdropColor } from "./showcase";
 
@@ -49,7 +50,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   camera.position.set(0, 0.9, 20);
   camera.lookAt(0, LOOK_Y, 0);
 
-  const key = new THREE.DirectionalLight(0xffffff, 2.6);
+  const key = new THREE.DirectionalLight(0xffffff, 2.1);
   key.position.set(-4, 5, 7);
   scene.add(key);
   const rim = new THREE.DirectionalLight(new THREE.Color(flavors[opts.start].hi), 1.6);
@@ -57,27 +58,27 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
   scene.add(rim);
   scene.add(new THREE.AmbientLight(0xffffff, 0.75));
   // éclairage de face, doux, pour faire ressortir les couleurs de toutes les canettes
-  const fill = new THREE.DirectionalLight(0xffffff, 1.3);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.45);
   fill.position.set(2, 1, 10);
   scene.add(fill);
 
   // ---------- Les 13 canettes ----------
   const geo = canGeometry(); // modèle Blender, partagé par toutes les canettes
-  const metal = new THREE.MeshStandardMaterial({ color: 0xdfe1e5, metalness: 0.72, roughness: 0.26, envMapIntensity: 0.8, emissive: 0xffffff, emissiveIntensity: 0.05 }); // un peu de diffus : le dessous, visible ici, ne vire pas au noir
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const mats = canMaterials(renderer);
+  const metal = mats.metal();
+  const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
   const cans = flavors.map((f, i) => {
     const group = new THREE.Group();
     const spin = new THREE.Group(); // rotation propre de la canette
     group.add(spin);
-    const bodyMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(f.c), metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.55,
-    });
+    const bodyMat = mats.body(f.c);
     spin.add(new THREE.Mesh(geo.body, bodyMat));
-    spin.add(new THREE.Mesh(geo.metal, metal));
+    const lid = new THREE.Mesh(geo.metalMid, metal);
+    spin.add(lid);
     group.userData.index = i;
     scene.add(group);
-    return { group, spin, bodyMat, x: 0, y: 0, z: 0, s: 1 };
+    return { group, spin, bodyMat, lid, x: 0, y: 0, z: 0, s: 1 };
   });
 
   // Étiquettes : la canette du centre d'abord, puis ses voisines
@@ -96,6 +97,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
         const img = await getLabelImage(flavors[i]); // même étiquette que sur les fiches produit
         if (disposed) return;
         const c = cans[i];
+        if (c.bodyMat.map) continue; // déjà en pleine définition
         c.bodyMat.map = toTexture(img, maxAniso);
         c.bodyMat.color.set(0xffffff);
         c.bodyMat.needsUpdate = true;
@@ -108,6 +110,22 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       }
     }
   })();
+
+  // La canette mise au centre reçoit son étiquette en pleine définition
+  const sharpened = new Set<number>();
+  const sharpen = (i: number) => {
+    if (sharpened.has(i)) return;
+    sharpened.add(i);
+    getLabelImage(flavors[i], true).then((img) => {
+      if (disposed) return;
+      const m = cans[i].bodyMat, old = m.map;
+      m.map = toTexture(img, maxAniso);
+      m.color.set(0xffffff);
+      m.needsUpdate = true;
+      old?.dispose();
+    }).catch(() => sharpened.delete(i));
+  };
+  sharpen(opts.start);
 
   // ---------- Podium métallique sous la canette du centre ----------
   const CENTER_S = 1.4, CAN_Y = 0.45; // la canette du centre, nettement plus grande
@@ -181,6 +199,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
     rimTarget.set(flavors[i].hi);
     ringTarget.set(flavors[i].hi);
     showUniverse(i);
+    sharpen(i);
     if (notify) opts.onSelect?.(i);
   };
 
@@ -319,7 +338,8 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
       c.spin.rotation.y += (targetSpin - c.spin.rotation.y) * k(6);
       // pénombre des canettes de côté
       if (c.bodyMat.map) c.bodyMat.color.setScalar(0.82 + 0.18 * focus);
-      c.bodyMat.envMapIntensity = 0.6 + 0.25 * focus;
+      c.lid.geometry = focus > 0.02 ? geo.metal : geo.metalMid; // tous les détails sur la canette du centre
+      c.bodyMat.envMapIntensity = 0.7 + 0.25 * focus;
       c.bodyMat.clearcoat = 0.7 + 0.3 * focus;
     });
     key.position.set(-4 + cur.x * 4, 5 - cur.y * 2, 7);
@@ -376,6 +396,7 @@ export function createCarousel(canvas: HTMLCanvasElement, opts: CarouselOptions)
         c.bodyMat.dispose();
       });
       geo.dispose();
+      mats.dispose();
       podium.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       podMat.dispose();
       podTop.dispose();
