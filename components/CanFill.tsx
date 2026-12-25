@@ -1,10 +1,9 @@
 /**
- * Canette Dada abstraite qui se remplit de boisson : une silhouette de lumière et le logo, parfaitement net.
- * Les tracés (public/loader/*.svg) sont projetés avec la caméra et la pose de la canette 3D de l'accueil : ils s'y superposent.
+ * Canette Dada qui se remplit de boisson (image de la canette 3D de l'accueil, même pose exactement).
  * Le niveau est piloté par la variable CSS --lvl (0 → 1) ; avec `loop`, le remplissage tourne en boucle, sans script.
  */
 /* eslint-disable @next/next/no-img-element */
-const BUBBLES = Array.from({ length: 10 }, (_, i) => ({
+const BUBBLES = Array.from({ length: 16 }, (_, i) => ({
   left: `${(i * 53) % 90 + 4}%`,
   width: 4 + (i % 4) * 3,
   height: 4 + (i % 4) * 3,
@@ -16,6 +15,7 @@ const WAVE = "M0 12 C25 0 50 0 75 12 S125 24 150 12 S200 0 225 12 S275 24 300 12
 export default function CanFill({ loop = false }: { loop?: boolean }) {
   return (
     <div className={`canfill${loop ? " is-loop" : ""}`} aria-hidden="true">
+      <img className="canfill-empty" src="/loader/canette-full.webp" alt="" fetchPriority="high" />
       <div className="canfill-mask">
         <div className="canfill-liquid">
           <svg className="canfill-wave is-back" viewBox="0 0 600 40" preserveAspectRatio="none"><path d={WAVE} /></svg>
@@ -24,16 +24,12 @@ export default function CanFill({ loop = false }: { loop?: boolean }) {
             {BUBBLES.map((style, i) => <i key={i} style={style} />)}
           </div>
         </div>
+        <img className="canfill-shade" src="/loader/canette-full.webp" alt="" />
       </div>
-      <img className="canfill-lines" src="/loader/canette-traits.svg" alt="" fetchPriority="high" />
-      <img className="canfill-logo is-dim" src="/loader/canette-logo.svg" alt="" fetchPriority="high" />
-      <div className="canfill-lit">
-        <div>
-          <img className="canfill-logo is-halo" src="/loader/canette-logo.svg" alt="" />
-          <img className="canfill-logo" src="/loader/canette-logo.svg" alt="" />
-        </div>
-      </div>
-      <img className="canfill-logo is-flash" src="/loader/canette-logo.svg" alt="" />
+      <img className="canfill-logo is-dim" src="/loader/canette-logo.webp" alt="" fetchPriority="high" />
+      <div className="canfill-lit"><img className="canfill-logo is-lit" src="/loader/canette-logo.webp" alt="" /></div>
+      <img className="canfill-full" src="/loader/canette-full.webp" alt="" />
+      <img className="canfill-logo is-flash" src="/loader/canette-logo.webp" alt="" />
     </div>
   );
 }
